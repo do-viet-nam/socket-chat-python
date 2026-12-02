@@ -41,5 +41,7 @@ def run_worker(scheduler):
                 scheduler.failed += int(failed)
                 scheduler.wait_total += wait
                 scheduler.run_total += elapsed
+                if not failed:
+                    scheduler.service_estimates.observe(request.payload, elapsed)
                 scheduler.wait_samples.append(wait)
                 scheduler.condition.notify_all()
