@@ -1,0 +1,10 @@
+mode,workers,client,requests,first_start_ms,mean_finish_ms,all_completed_ms,throughput_rps,peak_active,peak_pending
+fcfs,1,flood,90,0.484,97.204,212.922,469.65,1,100
+fcfs,1,normal_b,5,191.7,198.033,212.922,469.65,1,100
+fcfs,1,normal_c,5,202.296,208.614,212.922,469.65,1,100
+rr,1,flood,90,0.243,146.144,260.772,383.48,1,100
+rr,1,normal_b,5,2.35,17.137,260.772,383.48,1,100
+rr,1,normal_c,5,4.494,19.261,260.772,383.48,1,100
+priority,1,flood,90,21.304,117.89,212.201,471.25,1,100
+priority,1,normal_b,5,0.263,6.561,212.201,471.25,1,100
+priority,1,normal_c,5,10.805,17.081,212.201,471.25,1,100
