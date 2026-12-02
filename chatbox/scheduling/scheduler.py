@@ -6,13 +6,14 @@ import threading
 import time
 from .models import Request
 from .policies import choose_client
+from .hrrn import ServiceEstimates
 from .worker import run_worker
 from .watchdog import monitor_workers
 from chatbox.config import REQUEST_TIMEOUT
 
 
 class RequestScheduler:
-    MODES = ("fcfs", "rr", "priority")
+    MODES = ("fcfs", "rr", "priority", "hrrn")
 
     def __init__(
         self,
@@ -27,7 +28,7 @@ class RequestScheduler:
         request_timeout=REQUEST_TIMEOUT,
     ):
         if mode not in self.MODES:
-            raise ValueError("scheduler phai la fcfs, rr hoac priority")
+            raise ValueError("scheduler phai la fcfs, rr, priority hoac hrrn")
         if not 1 <= workers <= 32:
             raise ValueError("workers phai trong 1..32")
         if not 1 <= capacity <= 10000 or not 1 <= per_client <= capacity:
@@ -57,6 +58,7 @@ class RequestScheduler:
         self.peak_pending = self.peak_active = self.admission_waits = 0
         self.wait_total = self.run_total = 0.0
         self.wait_samples = deque(maxlen=10000)
+        self.service_estimates = ServiceEstimates()
 
     def start(self):
         with self.condition:
@@ -125,7 +127,8 @@ class RequestScheduler:
         if not self.ready:
             return None
         client = choose_client(
-            self.ready, self.queues, self.mode, self.clock(), self.aging_seconds
+            self.ready, self.queues, self.mode, self.clock(), self.aging_seconds,
+            self.service_estimates
         )
         request = self.queues[client].popleft()
         self.pending -= 1
@@ -181,6 +184,7 @@ class RequestScheduler:
             samples = sorted(self.wait_samples)
             return dict(
                 mode=self.mode,
+                service_estimates_ms=self.service_estimates.snapshot(),
                 workers=self.worker_count,
                 capacity=self.capacity,
                 per_client=self.per_client,
