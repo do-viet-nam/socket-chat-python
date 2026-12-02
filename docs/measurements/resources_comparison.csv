@@ -1,0 +1,5 @@
+mode,clients,workers,repeat,messages_per_client,messages_saved,deliveries,seconds,server_cpu_avg_percent,server_ram_peak_mib,messages_per_second,deliveries_per_second,latency_p95_ms,result
+fcfs,5,4,1,20,100,500,1.915,36.72,26.38,52.22,261.1,1781.56,PASS
+rr,5,4,1,20,100,500,1.8862,29.82,26.11,53.02,265.09,1741.45,PASS
+priority,5,4,1,20,100,500,2.0752,24.85,26.06,48.19,240.94,1988.82,PASS
+hrrn,5,4,1,20,100,500,1.6972,22.1,26.18,58.92,294.61,1619.49,PASS
