@@ -4,14 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 import tempfile
-import threading
 import unittest
 
-from chatbox.persistence.batch_writer import BatchWriter
+from chatbox.persistence.batch_writer import BatchWriter, insert_message
 from chatbox.persistence.common import DataError
 from chatbox.persistence.store import ChatStore
 from chatbox.runtime.deadlines import RequestBudget, RequestTimeout, use_budget
-from test_support import PASSWORD, befriend, make_group, Harness
+from test_support import PASSWORD, befriend, make_group
 
 
 class BatchWriterTests(unittest.TestCase):
@@ -37,7 +36,7 @@ class BatchWriterTests(unittest.TestCase):
     def test_concurrent_ids_and_permission_failure(self):
         def send(i):
             def operation(conn):
-                return self.store.insert_message(
+                return insert_message(self.store,
                     conn, self.c if i == 5 else self.a, str(i), room=self.room
                 )
             try:
@@ -56,7 +55,7 @@ class BatchWriterTests(unittest.TestCase):
     def test_timeout_while_waiting_for_lock(self):
         def send():
             with use_budget(RequestBudget(0.1)):
-                return self.writer.submit(lambda conn: self.store.insert_message(
+                return self.writer.submit(lambda conn: insert_message(self.store,
                     conn, self.a, "expired", receiver_id=self.b
                 ))
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -64,7 +63,7 @@ class BatchWriterTests(unittest.TestCase):
                 result = pool.submit(send)
                 with self.assertRaises(RequestTimeout):
                     result.result(timeout=2)
-        self.writer.submit(lambda conn: self.store.insert_message(
+        self.writer.submit(lambda conn: insert_message(self.store,
             conn, self.a, "valid", receiver_id=self.b
         ))
         self.assertEqual(self.count(), 1)
@@ -76,23 +75,18 @@ class BatchWriterTests(unittest.TestCase):
                 observed.append(conn.execute(
                     "SELECT id FROM messages WHERE id=?", (message_id,)
                 ).fetchone()[0])
-        message_id = self.writer.submit(lambda conn: self.store.insert_message(
+        message_id = self.writer.submit(lambda conn: insert_message(self.store,
             conn, self.a, "committed", receiver_id=self.b
         ), publish)
         self.assertEqual(observed, [message_id])
 
-    def test_server_ack_and_shutdown(self):
-        h = Harness(max_clients=2)
-        try:
-            for name in ("Nam", "Lan"):
-                h.server.store.register_user(name, PASSWORD)
-            befriend(h.server.store, "Nam", "Lan")
-            a, b = h.peer(), h.peer()
-            a.login("Nam")
-            b.login("Lan")
-            a.send("CHAT_SEND", "Nam", "Lan", "batch message")
-            self.assertIn("stored", a.kind("CHAT_ACK")["content"])
-            self.assertEqual(b.kind("CHAT")["content"], "batch message")
-        finally:
-            h.stop()
-        self.assertFalse(h.server.batch_writer.thread.is_alive())
+    def test_close_drains_accepted_work(self):
+        # Explicit start/close belongs to the demo, not to ChatServer.
+        self.writer.submit(lambda conn: insert_message(
+            self.store, conn, self.a, "saved", receiver_id=self.b
+        ))
+        self.writer.close()
+        self.assertFalse(self.writer.thread.is_alive())
+        self.assertEqual(self.count(), 1)
+        with self.assertRaises(DataError):
+            self.writer.submit(lambda conn: None)

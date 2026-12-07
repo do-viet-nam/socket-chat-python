@@ -1,4 +1,4 @@
-"""Bounded, FIFO SQLite message batching. TCP writers remain independent."""
+"""Opt-in SQLite batching prototype; not wired to the TCP server."""
 
 from collections import deque
 from concurrent.futures import Future, TimeoutError as FutureTimeout
@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 
-from chatbox.persistence.common import DataError
+from chatbox.persistence.common import DataError, utc_now
 from chatbox.runtime.deadlines import current_budget, checkpoint, RequestTimeout
 
 
@@ -170,3 +170,35 @@ class BatchWriter:
                 else:
                     job.future.set_result(result)
             return
+
+
+def insert_message(store, conn, sender_id, content, *, receiver_id=None, room=None):
+    """Demo-only adapter matching the current baseline validation; caller commits."""
+    if (receiver_id is None) == (room is None):
+        raise ValueError("Choose exactly one receiver_id or room")
+    if not isinstance(content, str) or not content.strip() or len(content) > 500:
+        raise DataError(
+            "INVALID_CONTENT", "Noi dung can 1-500 ky tu va khong chi khoang trang"
+        )
+    # Reject NUL (SQLite length stops at it) and invalid Unicode consistently.
+    if "\x00" in content:
+        raise DataError("INVALID_CONTENT", "Khong ho tro ky tu NUL")
+    content.encode("utf-8")
+    if room is None:
+        store.require_friend(conn, sender_id, receiver_id)
+    else:
+        store.require_member(conn, sender_id, room)
+    cur = conn.execute(
+        "INSERT INTO messages(kind,sender_id,receiver_id,room,content,created_at,group_id) VALUES(?,?,?,?,?,?,?)",
+        (
+            "room" if room is not None else "private",
+            sender_id,
+            receiver_id,
+            room,
+            content,
+            utc_now(),
+            store.group_id(room) if room else None,
+        ),
+    )
+    return cur.lastrowid
+

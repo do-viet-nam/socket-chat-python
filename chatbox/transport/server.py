@@ -7,7 +7,6 @@ from chatbox.config import DEFAULT_DB, IO_TIMEOUT, REQUEST_TIMEOUT
 from chatbox.runtime.deadlines import DeadlineLock, RequestTimeout, checkpoint
 from chatbox.protocol import encode, packet, error
 from chatbox.persistence.store import ChatStore
-from chatbox.persistence.batch_writer import BatchWriter
 from chatbox.scheduling.scheduler import RequestScheduler
 from chatbox.services.dispatcher import dispatch_request
 from .session import Session
@@ -41,7 +40,6 @@ class ChatServer:
             request_timeout=request_timeout,
         )
         self.store = ChatStore(db_path)
-        self.batch_writer = BatchWriter(self.store)
         self.auth_slots = threading.BoundedSemaphore(4)
         self.ready = threading.Event()
         self.startup_complete = threading.Event()
@@ -163,7 +161,6 @@ class ChatServer:
                 listener.bind((self.host, self.port))
                 listener.listen()
                 self.port = listener.getsockname()[1]
-                self.batch_writer.start()
                 self.scheduler.start()
                 self.ready.set()
                 self.startup_complete.set()
@@ -234,7 +231,6 @@ class ChatServer:
             for worker in workers:
                 worker.join()
             self.scheduler.join()
-            self.batch_writer.close()
             print(
                 "[SCHEDULER METRICS] " + json.dumps(self.scheduler.snapshot()),
                 flush=True,

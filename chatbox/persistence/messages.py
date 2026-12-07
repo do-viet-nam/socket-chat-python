@@ -6,11 +6,6 @@ from .common import DataError, utc_now
 
 class MessagesMixin:
     def save_message(self, sender_id, content, *, receiver_id=None, room=None):
-        with self.write_lock, closing(self.connect()) as conn, conn:
-            return self.insert_message(conn, sender_id, content, receiver_id=receiver_id, room=room)
-
-    def insert_message(self, conn, sender_id, content, *, receiver_id=None, room=None):
-        """Insert using the caller-owned transaction; never commit here."""
         if (receiver_id is None) == (room is None):
             raise ValueError("Choose exactly one receiver_id or room")
         if not isinstance(content, str) or not content.strip() or len(content) > 500:
@@ -21,23 +16,24 @@ class MessagesMixin:
         if "\x00" in content:
             raise DataError("INVALID_CONTENT", "Khong ho tro ky tu NUL")
         content.encode("utf-8")
-        if room is None:
-            self.require_friend(conn, sender_id, receiver_id)
-        else:
-            self.require_member(conn, sender_id, room)
-        cur = conn.execute(
-            "INSERT INTO messages(kind,sender_id,receiver_id,room,content,created_at,group_id) VALUES(?,?,?,?,?,?,?)",
-            (
-                "room" if room is not None else "private",
-                sender_id,
-                receiver_id,
-                room,
-                content,
-                utc_now(),
-                self.group_id(room) if room else None,
-            ),
-        )
-        return cur.lastrowid
+        with self.write_lock, closing(self.connect()) as conn, conn:
+            if room is None:
+                self.require_friend(conn, sender_id, receiver_id)
+            else:
+                self.require_member(conn, sender_id, room)
+            cur = conn.execute(
+                "INSERT INTO messages(kind,sender_id,receiver_id,room,content,created_at,group_id) VALUES(?,?,?,?,?,?,?)",
+                (
+                    "room" if room is not None else "private",
+                    sender_id,
+                    receiver_id,
+                    room,
+                    content,
+                    utc_now(),
+                    self.group_id(room) if room else None,
+                ),
+            )
+            return cur.lastrowid
 
     @staticmethod
     def check_limit(limit):

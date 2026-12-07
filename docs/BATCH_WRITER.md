@@ -1,28 +1,24 @@
-# SQLite Batch Writer
+# SQLite Batch Writer (standalone prototype)
 
-The TCP writer still drains each session outbox. The database batch writer owns
-a bounded FIFO queue of chat persistence jobs. Defaults: 32 jobs, up to 10 ms
-collection window, 256 pending jobs, one writer. Other store APIs retain their
-synchronous behavior and share the existing write lock.
+The default server is unchanged: each chat request uses ChatStore.save_message
+and commits individually. ChatServer does not start or call BatchWriter.
+This branch adds a separate opt-in module and test/demo code only.
 
-Each batch uses BEGIN IMMEDIATE, one SAVEPOINT per message, and one COMMIT.
-Authorization and group recipient selection happen in the transaction. A failed
-validation or integrity check rolls back only that message. A transaction-level
-failure rejects all uncommitted jobs. TCP fanout and CHAT_ACK occur only after
-commit, in insertion order, while holding the shared write lock. No caller may
-hold that lock while submitting a job.
+The prototype uses one FIFO writer, max batch size 32, max collection window
+10 ms, capacity 256. Each batch uses BEGIN IMMEDIATE, a SAVEPOINT per message,
+and a single COMMIT. Results are returned only after commit. The demo-only
+insert_message adapter mirrors the baseline message validation and SQL; when
+integrating later, consolidate the duplicate INSERT logic and re-test delivery,
+authorization, deadlines and server lifecycle.
 
-Queued expired requests can be cancelled; running requests wait until their
-transaction resolves. A deadline observed before commit causes the affected
-successful transaction to roll back and the remaining live SQL jobs to replay.
-As with the original store, a deadline can race with physical commit; check
-history before retrying a timed-out request. No retry is performed after an
-uncertain SQLite commit or a post-commit delivery failure. Shutdown drains
-accepted jobs after scheduler shutdown.
+Run the isolated tests:
+    python -m unittest discover -s tests -p test_batch_writer.py -v
 
-Run: python -m unittest discover -s tests -p test_batch_writer.py -v
-Then run: python -m unittest discover -s tests -v
+Run a standalone comparison (temporary databases, no real chat data):
+    python -m tools.benchmark_batch_writer --clients 10 --messages 10
+    python -m tools.benchmark_batch_writer --clients 50 --messages 10
+    python -m tools.benchmark_batch_writer --clients 100 --messages 10
 
-Benchmark before claiming speed improvements; with four request workers the
-usual batch contains at most four outstanding chat requests. Compare identical
-workloads and worker counts, throughput, p50/p95 latency and error counts.
+This compares database persistence only, not end-to-end TCP. Use multiple runs
+and report measured throughput, latency and COMMIT count, not assumed gains.
+No caller may hold store.write_lock while waiting for a batch result.
